@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CPU Scheduling Simulator</title>
+    <style>
+        /* Basic CSS Styling */
+        body { font-family: Arial, sans-serif; margin: 20px; background-color: #f4f4f9; }
+        .container { max-width: 1000px; margin: 0 auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        h1 { text-align: center; color: #333; }
+        .input-section, .settings-section { margin-bottom: 20px; padding: 15px; border: 1px solid #ddd; border-radius: 6px; }
+        .settings-section { display: flex; gap: 20px; align-items: flex-end; }
+        .process-input-row { display: flex; gap: 10px; margin-bottom: 10px; align-items: center; }
+        input[type="number"] { width: 80px; padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
+        .btn { padding: 10px 15px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; transition: background-color 0.3s; }
+        .btn:hover { background-color: #0056b3; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        th, td { border: 1px solid #ddd; padding: 10px; text-align: center; }
+        th { background-color: #f2f2f2; color: #333; }
+        .gantt-chart { margin-top: 20px; border: 1px solid #333; height: 50px; display: flex; position: relative; }
+        .gantt-block { height: 100%; position: absolute; display: flex; justify-content: center; align-items: center; color: white; font-weight: bold; font-size: 14px; box-sizing: border-box; }
+        .time-label { position: absolute; top: 50px; font-size: 18px; transform: translateX(-50%); color: red; }
+        .averages { margin-top: 20px; font-size: 1.1em; font-weight: bold; color: #007bff; }
+        .error { color: red; margin-top: 10px; font-weight: bold; }
+        /* Colors for Gantt Blocks */
+        .color-0 { background-color: #FF5733; }
+        .color-1 { background-color: #33FF57; }
+        .color-2 { background-color: #3357FF; }
+        .color-3 { background-color: #FF33A1; }
+        .color-4 { background-color: #33FFF6; }
+        .color-5 { background-color: #FF8F33; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>CPU Scheduling Simulator ⏰</h1>
+
+    <div class="input-section">
+        <h2>Process Input</h2>
+        <div id="process-inputs">
+            <div class="process-input-row">
+                <span>P1</span>
+                <input type="number" data-field="arrivalTime" value="0" min="0" placeholder="Arrival Time">
+                <input type="number" data-field="burstTime" value="8" min="1" placeholder="Burst Time">
+                <input type="number" data-field="priority" value="3" min="1" placeholder="Priority (Lower is Better)">
+            </div>
+        </div>
+        <button class="btn" onclick="addProcess()">+ Add Process</button>
+    </div>
+
+    <div class="settings-section">
+        <label>
+            Algorithm:
+            <select id="algorithm-selector">
+                <option value="FCFS">First-Come, First-Served (FCFS)</option>
+                <option value="SJF">Shortest Job First (SJF) - Non-Preemptive</option>
+                <option value="Priority_NP">Priority - Non-Preemptive</option>
+                <option value="RR">Round Robin (RR)</option>
+            </select>
+        </label>
+        <label id="quantum-setting" style="display:none;">
+            Time Quantum ($q$):
+            <input type="number" id="time-quantum" value="2" min="1" style="width: 50px;">
+        </label>
+        <button class="btn" onclick="calculateScheduling()">Run Simulation</button>
+    </div>
+    
+    <p id="error-message" class="error"></p>
+
+    <div id="results-section" style="display:none;">
+        <h2>Results</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Process ID</th>
+                    <th>Arrival Time (AT)</th>
+                    <th>Burst Time (BT)</th>
+                    <th>Priority</th>
+                    <th>Completion Time (CT)</th>
+                    <th>Turnaround Time (TAT)</th>
+                    <th>Waiting Time (WT)</th>
+                </tr>
+            </thead>
+            <tbody id="results-table-body">
+                </tbody>
+        </table>
+
+        <div class="averages" id="averages-output"></div>
+
+        <h2>Gantt Chart</h2>
+        <div class="gantt-chart-container" style="position: relative;">
+            <div id="gantt-chart" class="gantt-chart">
+                </div>
+            <div id="time-labels">
+                </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        document.getElementById('algorithm-selector').addEventListener('change', toggleQuantumInput);
+        // Add two initial processes for better demonstration
+        addProcess(1, 4, 1);
+        addProcess(2, 2, 2);
+    });
+
+    // --- PROCESS INPUT HANDLING ---
+
+    let processCount = 1; 
+
+    /** Toggles the display of the Time Quantum input based on the selected algorithm. */
+    function toggleQuantumInput() {
+        const selector = document.getElementById('algorithm-selector').value;
+        const quantumDiv = document.getElementById('quantum-setting');
+        quantumDiv.style.display = selector === 'RR' ? 'block' : 'none';
+    }
+
+    /** Adds a new process input row to the form. */
+    function addProcess(at = 0, bt = 4, priority = 1) {
+        processCount++;
+        const container = document.getElementById('process-inputs');
+        const row = document.createElement('div');
+        row.className = 'process-input-row';
+        row.innerHTML = `
+            <span>P${processCount}</span>
+            <input type="number" data-field="arrivalTime" value="${at}" min="0" placeholder="Arrival Time">
+            <input type="number" data-field="burstTime" value="${bt}" min="1" placeholder="Burst Time">
+            <input type="number" data-field="priority" value="${priority}" min="1" placeholder="Priority (Lower is Better)">
+        `;
+        container.appendChild(row);
+    }
+
+    /** Collects and validates process data from the UI. */
+    function getProcessData() {
+        const rows = document.querySelectorAll('.process-input-row');
+        const processes = [];
+        let isValid = true;
+
+        rows.forEach((row, index) => {
+            const process = { id: `P${index + 1}` };
+            const inputs = row.querySelectorAll('input[type="number"]');
+            
+            process.arrivalTime = parseInt(inputs[0].value) || 0;
+            process.burstTime = parseInt(inputs[1].value) || 0;
+            process.priority = parseInt(inputs[2].value) || 1; 
+
+            if (process.burstTime <= 0) {
+                isValid = false;
+                document.getElementById('error-message').textContent = `Error: Burst Time for P${index + 1} must be greater than 0.`;
+                return;
+            }
+
+            process.remainingBurst = process.burstTime; 
+            processes.push(process);
+        });
+
+        if (!isValid) return null;
+        document.getElementById('error-message').textContent = '';
+        return processes;
+    }
+
+    // --- SCHEDULING ALGORITHM ENGINE ---
+
+    /** Main function to run the selected algorithm. */
+    function calculateScheduling() {
+        const processes = getProcessData();
+        if (!processes) return;
+
+        const algorithm = document.getElementById('algorithm-selector').value;
+        const quantum = parseInt(document.getElementById('time-quantum').value);
+
+        let results;
+        if (algorithm === 'FCFS') {
+            results = NonPreemptiveScheduling(processes, (a, b) => a.arrivalTime - b.arrivalTime); // FCFS only sorts by AT
+        } else if (algorithm === 'SJF') {
+            results = NonPreemptiveScheduling(processes, (a, b) => a.burstTime - b.burstTime); // SJF sorts by BT
+        } else if (algorithm === 'Priority_NP') {
+            results = NonPreemptiveScheduling(processes, (a, b) => a.priority - b.priority); // Priority sorts by Priority
+        } else if (algorithm === 'RR') {
+            if (quantum <= 0 || isNaN(quantum)) {
+                document.getElementById('error-message').textContent = 'Error: Time Quantum must be a positive number.';
+                return;
+            }
+            results = RoundRobin(processes, quantum);
+        } else {
+            document.getElementById('error-message').textContent = `Error: Algorithm ${algorithm} not implemented yet.`;
+            return;
+        }
+
+        displayResults(results.processedProcesses, results.ganttChart);
+    }
+
+    /** Implements ALL Non-Preemptive Scheduling Algorithms (FCFS, SJF, NP Priority). */
+    function NonPreemptiveScheduling(processes, tieBreakerSort) {
+        // We use a copy of processes to track execution status
+        const processesCopy = processes.map(p => ({ ...p, finished: false }));
+        
+        let currentTime = 0;
+        let completedCount = 0;
+        const ganttChart = [];
+        const processMap = new Map(processes.map(p => [p.id, p])); 
+
+        while (completedCount < processesCopy.length) {
+            // 1. Find all arrived, unfinished processes (Ready Queue)
+            const readyQueue = processesCopy.filter(p => 
+                p.arrivalTime <= currentTime && !p.finished
+            );
+
+            if (readyQueue.length === 0) {
+                // CPU Idle: Find the next arrival time
+                const nextArrival = processesCopy.filter(p => !p.finished)
+                                                .reduce((min, p) => Math.min(min, p.arrivalTime), Infinity);
+
+                if (nextArrival !== Infinity) {
+                    currentTime = nextArrival;
+                    continue;
+                } else {
+                    break; // All processes finished
+                }
+            }
+
+            // 2. Select the next process based on the sorting criteria (tieBreakerSort)
+            // Initial sort by AT, then apply the specific algorithm's tieBreakerSort
+            readyQueue.sort((a, b) => a.arrivalTime - b.arrivalTime);
+            readyQueue.sort(tieBreakerSort); 
+
+            const currentProcess = readyQueue[0];
+
+            // 3. Execute the process (Non-Preemptive: runs until completion)
+            const startTime = currentTime;
+            const completionTime = startTime + currentProcess.burstTime;
+
+            currentTime = completionTime;
+            currentProcess.finished = true;
+            completedCount++;
+
+            // 4. Record Gantt block
+            ganttChart.push({ id: currentProcess.id, start: startTime, end: completionTime });
+            
+            // 5. Calculate final metrics
+            const originalP = processMap.get(currentProcess.id);
+            originalP.completionTime = completionTime;
+            originalP.turnaroundTime = originalP.completionTime - originalP.arrivalTime;
+            originalP.waitingTime = originalP.turnaroundTime - originalP.burstTime;
+        }
+
+        return { processedProcesses: processes, ganttChart };
+    }
+
+    /** Implements the Round Robin (RR) Scheduling Algorithm (Preemptive). */
+    function RoundRobin(processes, quantum) {
+        const processesCopy = processes.map(p => ({ ...p }));
+        let currentTime = 0;
+        const ganttChart = [];
+        const processMap = new Map(processes.map(p => [p.id, p])); 
+        let readyQueue = [];
+        let remainingProcesses = processesCopy.length;
+
+        while (remainingProcesses > 0) {
+            // Check for new arrivals (must add to queue before processing current)
+            processesCopy.filter(p => p.arrivalTime <= currentTime && p.remainingBurst > 0 && !readyQueue.includes(p))
+                         .sort((a, b) => a.arrivalTime - b.arrivalTime) 
+                         .forEach(p => readyQueue.push(p));
+
+            if (readyQueue.length === 0) {
+                const nextArrivalTime = processesCopy.filter(p => p.remainingBurst > 0)
+                                                    .reduce((min, p) => Math.min(min, p.arrivalTime), Infinity);
+                if (nextArrivalTime !== Infinity) {
+                    currentTime = nextArrivalTime;
+                } else {
+                    break; 
+                }
+                continue;
+            }
+
+            const currentProcess = readyQueue.shift();
+            const timeToRun = Math.min(quantum, currentProcess.remainingBurst);
+            const startTime = currentTime;
+            const endTime = currentTime + timeToRun;
+            
+            currentProcess.remainingBurst -= timeToRun;
+            currentTime = endTime;
+
+            ganttChart.push({ id: currentProcess.id, start: startTime, end: endTime });
+
+            // Add newly arrived processes during this block (must be inserted before the current process if it re-queues)
+            processesCopy.filter(p => p.arrivalTime > startTime && p.arrivalTime <= endTime && p.remainingBurst > 0 && !readyQueue.includes(p))
+                         .sort((a, b) => a.arrivalTime - b.arrivalTime)
+                         .forEach(p => readyQueue.push(p));
+            
+            if (currentProcess.remainingBurst === 0) {
+                const originalP = processMap.get(currentProcess.id);
+                originalP.completionTime = currentTime;
+                originalP.turnaroundTime = originalP.completionTime - originalP.arrivalTime;
+                originalP.waitingTime = originalP.turnaroundTime - originalP.burstTime;
+                remainingProcesses--;
+            } else {
+                readyQueue.push(currentProcess);
+            }
+        }
+        return { processedProcesses: processes, ganttChart };
+    }
+
+
+    // --- DISPLAY AND VISUALIZATION ---
+
+    /** Displays the results in the table and generates the Gantt chart. */
+    function displayResults(processes, ganttChart) {
+        document.getElementById('results-section').style.display = 'block';
+        const tbody = document.getElementById('results-table-body');
+        tbody.innerHTML = '';
+        
+        let totalTAT = 0;
+        let totalWT = 0;
+        
+        processes.forEach(p => {
+            totalTAT += p.turnaroundTime;
+            totalWT += p.waitingTime;
+            
+            const row = tbody.insertRow();
+            row.insertCell().textContent = p.id;
+            row.insertCell().textContent = p.arrivalTime;
+            row.insertCell().textContent = p.burstTime;
+            row.insertCell().textContent = p.priority; 
+            row.insertCell().textContent = p.completionTime;
+            row.insertCell().textContent = p.turnaroundTime;
+            row.insertCell().textContent = p.waitingTime;
+        });
+
+        // Calculate and display averages
+        const avgTAT = (totalTAT / processes.length).toFixed(2);
+        const avgWT = (totalWT / processes.length).toFixed(2);
+        document.getElementById('averages-output').innerHTML = `
+            Average Turnaround Time (Avg TAT): **${avgTAT}** | 
+            Average Waiting Time (Avg WT): **${avgWT}**
+        `;
+
+        // Generate the Gantt Chart
+        generateGanttChart(ganttChart);
+    }
+
+    /** Generates the visual Gantt chart based on the execution blocks. */
+    function generateGanttChart(ganttChart) {
+        const chartDiv = document.getElementById('gantt-chart');
+        const labelsDiv = document.getElementById('time-labels');
+        chartDiv.innerHTML = '';
+        labelsDiv.innerHTML = '';
+
+        if (ganttChart.length === 0) return;
+
+        // Determine the total timeline length (max completion time)
+        const totalTime = ganttChart[ganttChart.length - 1].end;
+        const getColorIndex = (id) => parseInt(id.substring(1)) % 6;
+
+        ganttChart.forEach(block => {
+            const startRatio = (block.start / totalTime) * 100;
+            const widthRatio = ((block.end - block.start) / totalTime) * 100;
+            const colorClass = `color-${getColorIndex(block.id)}`;
+
+            const blockDiv = document.createElement('div');
+            blockDiv.className = `gantt-block ${colorClass}`;
+            blockDiv.style.left = `${startRatio}%`;
+            blockDiv.style.width = `${widthRatio}%`;
+            blockDiv.textContent = block.id;
+
+            chartDiv.appendChild(blockDiv);
+        });
+
+        // Add Time Labels (Start time of the first block and End time of all blocks)
+        const timePoints = new Set([0]); 
+        ganttChart.forEach(block => {
+            timePoints.add(block.end);
+        });
+
+        Array.from(timePoints).sort((a, b) => a - b).forEach(time => {
+            const label = document.createElement('div');
+            const positionRatio = (time / totalTime) * 100;
+            
+            label.className = 'time-label';
+            label.style.left = `${positionRatio}%`;
+            label.textContent = time;
+
+            // Draw a thin line from the chart down to the label
+            const line = document.createElement('div');
+            line.style.position = 'absolute';
+            line.style.left = `${positionRatio}%`;
+            line.style.top = `-5px`;
+            line.style.height = '60px';
+            line.style.width = '1px';
+            line.style.backgroundColor = '#333';
+
+            chartDiv.appendChild(line);
+            labelsDiv.appendChild(label);
+        });
+    }
+
+</script>
+
+</body>
+</html>
